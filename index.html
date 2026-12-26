@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadline Knit</title>
+<style>
+  :root { color-scheme: dark; --ink: #fff4dc; --muted: #d8c9ae; --green: #163930; --gold: #ffcb6e; --rose: #ee8a76; --line: #436453; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; color: var(--ink); background:
+    repeating-linear-gradient(120deg,#112b24 0px,#112b24 2px,#142e27 2px,#142e27 6px);
+    font: 15px/1.5 system-ui,sans-serif; }
+  h1,h2,p { margin: 0; }
+  .shell { width: min(1160px,calc(100% - 52px)); margin: 0 auto; }
+  header { position: relative; padding: 48px 0 27px; overflow: hidden; }
+  header::before { position: absolute; content: ""; inset: 0 0 auto; height: 16px; background:
+    repeating-linear-gradient(45deg,#b44a3f 0 8px,#f0b05d 8px 13px,#efd9a7 13px 17px,#2a5546 17px 26px); }
+  .mast { display: flex; justify-content: space-between; align-items: center; gap: 30px; }
+  h1 { font: 700 clamp(52px,9vw,126px)/.91 Georgia,serif; letter-spacing: -.075em; }
+  .lede { color: var(--muted); padding-top: 17px; font-size: clamp(14px,1.6vw,19px); }
+  .knit { width: clamp(87px,13vw,150px); aspect-ratio: 1; transform: rotate(8deg); flex: 0 0 auto;
+    clip-path: polygon(28% 8%,43% 2%,50% 10%,57% 2%,72% 8%,100% 34%,84% 52%,74% 43%,78% 96%,22% 96%,26% 43%,16% 52%,0 34%);
+    background: repeating-linear-gradient(57deg,transparent 0 3px,#5e3f2e42 3px 4px),repeating-linear-gradient(0deg,#b34c41 0 13%,#e8c47b 13% 21%,#477568 21% 29%,#efe0a9 29% 34%,#286052 34% 42%,#b34c41 42% 52%); }
+  .toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap: 12px;
+    margin-bottom: 17px; padding: 15px 18px; background:#1b4438; border: 1px solid #4c6f5a; border-radius: 14px; }
+  #source { color:var(--muted); font-size: 13px; overflow-wrap:anywhere; }
+  button { color:var(--ink); background:#234c3e; border: 1px solid #6c8264; border-radius: 8px;
+    padding: 8px 12px; font: 650 13px system-ui,sans-serif; cursor:pointer; }
+  button:hover,button:focus-visible { border-color:var(--gold); outline-offset:3px; }
+  .toolbar button { background:#f1be65; color:#2e2616; border-color:#f1be65; }
+  #error { min-height:0; color:var(--rose); }
+  #error:not(:empty) { margin: 0 0 16px; }
+  .board { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap: 15px; }
+  .lane { border:1px solid var(--line); border-radius: 16px; background:#15392f; overflow:hidden; }
+  .lane h2 { font:700 29px Georgia,serif; padding: 15px 16px; border-bottom:1px solid var(--line); }
+  .lane.now h2 { color:#ffd5c5; background:#6a352e; }
+  .lane.next h2 { color:var(--gold); background:#4d452b; }
+  .lane.waiting h2 { color:#c4e3c1; background:#234c42; }
+  .slots { display:grid; gap: 10px; padding: 12px; }
+  article { min-height: 147px; background: #1b4035; border:1px solid #4c6d5a; border-radius: 10px; padding: 12px; }
+  .meta { color:var(--muted); font-size:12px; }
+  .task { display:block; font:700 17px/1.3 system-ui,sans-serif; margin: 5px 0 7px; overflow-wrap:anywhere; }
+  a { color:var(--ink); text-underline-offset: .18em; }
+  .reason { color: var(--gold); font-size: 13px; margin:0 0 10px; }
+  article button { font-size: 12px; padding:5px 9px; }
+  .none { color:var(--muted); padding:2px 4px 8px; }
+  footer { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:18px 0 28px; color:var(--muted); font-size:13px; }
+  @media (max-width:720px) { .shell { width:calc(100% - 28px); } .board { grid-template-columns: 1fr; } .mast { gap:14px; } header { padding-top:38px; } }
+</style>
+</head>
+<body>
+<header class="shell mast">
+  <div><h1>Deadline Knit</h1><p class="lede">A personal brief for GitHub issues and pull requests.</p></div>
+  <div class="knit" aria-hidden="true"></div>
+</header>
+<main class="shell">
+  <div class="toolbar"><p id="source" aria-live="polite">Reading the brief…</p><button id="refresh" type="button">Refresh</button></div>
+  <p id="error" role="alert"></p>
+  <div class="board" id="board">
+    <section class="lane now"><h2>Now</h2><div class="slots" id="Now"></div></section>
+    <section class="lane next"><h2>Next</h2><div class="slots" id="Next"></div></section>
+    <section class="lane waiting"><h2>Waiting</h2><div class="slots" id="Waiting"></div></section>
+  </div>
+  <footer><p id="hidden"></p><button id="restore" type="button" hidden>Restore set-aside tasks</button></footer>
+</main>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const lanes = ["Now", "Next", "Waiting"];
+  const sourceLabel = {
+    "sprite-connector": "Sprites GitHub connector",
+    "mock-gateway": "Mock GitHub gateway",
+    fixture: "Demo issues",
+  };
+  let data;
+  let hidden = new Set();
+
+  function persist() {
+    try { localStorage.setItem("deadline-knit:" + data.repository, JSON.stringify([...hidden])); } catch { /* Browser storage is optional. */ }
+  }
+
+  function element(tag, className, value) {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = value;
+    return node;
+  }
+
+  function render() {
+    for (const lane of lanes) {
+      const cards = data.tasks.filter((task) => task.lane === lane && !hidden.has(task.number));
+      const slots = byId(lane);
+      slots.replaceChildren();
+      if (!cards.length) slots.append(element("p", "none", "No items"));
+      for (const task of cards) {
+        const entry = document.createElement("article");
+        const title = element(task.url ? "a" : "p", "task", task.title);
+        if (task.url) title.href = task.url;
+        const action = element("button", "", "Set aside");
+        action.type = "button";
+        action.setAttribute("aria-label", "Set aside issue " + task.number);
+        action.onclick = () => { hidden.add(task.number); persist(); render(); };
+        entry.append(
+          element("p", "meta", task.kind + " #" + task.number + (task.mine ? " · Yours" : "")),
+          title,
+          element("p", "reason", task.why),
+          action
+        );
+        slots.append(entry);
+      }
+    }
+    const count = data.tasks.filter((task) => hidden.has(task.number)).length;
+    byId("hidden").textContent = count ? count + " set aside in this browser" : "Set aside tasks to clear your view.";
+    byId("restore").hidden = count === 0;
+  }
+  async function refresh() {
+    byId("refresh").disabled = true;
+    byId("error").textContent = "";
+    try {
+      const response = await fetch("/api/brief", {cache: "no-store"});
+      const next = await response.json();
+      if (!response.ok) throw new Error(next.error || "Brief unavailable");
+      data = next;
+      let saved = [];
+      try { saved = JSON.parse(localStorage.getItem("deadline-knit:" + data.repository) || "[]"); } catch { /* Browser storage is optional. */ }
+      hidden = new Set(Array.isArray(saved) ? saved : []);
+      byId("source").textContent = sourceLabel[data.source] + " · " + data.repository + " · " + data.as_of + " UTC";
+      render();
+    } catch (error) {
+      byId("error").textContent = error.message;
+      if (!data) byId("source").textContent = "Brief unavailable";
+    } finally { byId("refresh").disabled = false; }
+  }
+  byId("refresh").onclick = refresh;
+  byId("restore").onclick = () => { hidden.clear(); persist(); render(); };
+  refresh();
+</script>
+</body>
+</html>
